@@ -59,7 +59,7 @@ def load_version(path):
     return joblib.load(path)
 
 
-def export_analysis(path, version, table_name, table, forecast, chart_name=None):
+def export_analysis(path, version, table_name, table, forecast, chart_name=None, model_versions=None):
     report = {
         "model": version["name"],
         "version": version["version"],
@@ -72,6 +72,15 @@ def export_analysis(path, version, table_name, table, forecast, chart_name=None)
             "method": "Перемешивание значений признака на тестовой выборке",
             "unit": "МПа",
             "scores": {LABELS[key]: value for key, value in version["importance"].items()},
+        },
+        "feature_importance_by_model": {
+            name: {
+                "version": model_version["version"],
+                "method": "Перемешивание значений признака на тестовой выборке",
+                "unit": "МПа",
+                "scores": {LABELS[key]: value for key, value in model_version["importance"].items()},
+            }
+            for name, model_version in (model_versions or {version["name"]: version}).items()
         },
         "test_predictions": [
             {"Измерено, МПа": measured, "Прогноз, МПа": predicted}

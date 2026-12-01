@@ -1,6 +1,6 @@
 import unittest
 
-from concrete_model import predict_strength, train_model
+from concrete_model import MODEL_IDS, predict_strength, train_model
 
 
 class ConcreteModelTests(unittest.TestCase):
@@ -20,6 +20,10 @@ class ConcreteModelTests(unittest.TestCase):
             "fine_aggregate": 770,
             "age": 28,
         }
+
+    def test_mean_forecast_is_not_selectable_in_application(self):
+        self.assertNotIn("Средний прогноз", MODEL_IDS)
+        self.assertEqual(len(MODEL_IDS), 4)
 
     def test_valid_recipe(self):
         strength = predict_strength(self.model, self.recipe)

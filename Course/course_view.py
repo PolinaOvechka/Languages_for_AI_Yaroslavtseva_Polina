@@ -3,8 +3,9 @@ from pathlib import Path
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QBoxLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QBoxLayout, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
@@ -31,6 +32,47 @@ def button(text, style="secondary"):
 def clear_layout(layout):
     while layout.count():
         layout.takeAt(0)
+
+
+class ChartImage(QLabel):
+    def __init__(self):
+        super().__init__()
+        self.source_pixmap = QPixmap()
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setMinimumSize(480, 340)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self.setWordWrap(True)
+
+    def set_image(self, path):
+        image = QPixmap(str(path))
+        if image.isNull():
+            self.set_message("График не найден. Запусти ячейки с графиками в ноутбуке")
+            return False
+        self.source_pixmap = image
+        self.setText("")
+        self.setToolTip(Path(path).name)
+        self.update_image_size()
+        return True
+
+    def set_message(self, text):
+        self.source_pixmap = QPixmap()
+        self.clear()
+        self.setText(text)
+        self.setToolTip("")
+
+    def update_image_size(self):
+        if self.source_pixmap.isNull() or self.width() < 1 or self.height() < 1:
+            return
+        scaled = self.source_pixmap.scaled(
+            self.contentsRect().size(),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        self.setPixmap(scaled)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.update_image_size()
 
 
 def card(name="card", padding=18):
@@ -78,7 +120,7 @@ class ForecastColumns(QWidget):
 
 
 class CourseView:
-    def __init__(self, window, form, canvas):
+    def __init__(self, window, form):
         window.setObjectName("workspace")
         window.resize(1150, 690)
         window.setMinimumSize(580, 460)
@@ -88,7 +130,7 @@ class CourseView:
         self.header(window)
         self.forecast(window, form)
         self.data(window)
-        self.charts(window, canvas)
+        self.charts(window)
         self.models(window)
         window.tab_5.layout().setContentsMargins(0, 8, 0, 0)
         window.textBrowser.document().setDocumentMargin(24)
@@ -141,10 +183,15 @@ class CourseView:
         form.label.hide()
         recipe_layout.addLayout(input_grid)
 
+        self.example_box = QComboBox()
+        self.example_box.setAccessibleName("Тестовый пример состава")
+        self.example_box.setToolTip("Выберите один из трёх составов из очищенных данных")
+        self.example_box.setMinimumContentsLength(14)
         self.example_button = button("Заполнить пример")
         self.reset_button = button("Сбросить", "quiet")
         actions = QHBoxLayout()
         actions.setSpacing(8)
+        actions.addWidget(self.example_box, 1)
         actions.addWidget(self.example_button)
         actions.addWidget(self.reset_button)
         actions.addStretch()
@@ -215,7 +262,7 @@ class CourseView:
         content.addWidget(self.table_count)
         layout.addWidget(frame, 1)
 
-    def charts(self, window, canvas):
+    def charts(self, window):
         layout = window.tab_3.layout()
         clear_layout(layout)
         layout.setContentsMargins(0, 8, 0, 0)
@@ -225,10 +272,16 @@ class CourseView:
         window.comboBox_3.setAccessibleName("Вид графика")
         tools.addWidget(window.comboBox_3, 1)
         self.save_chart_button = button("Сохранить PNG")
+        self.save_all_charts_button = button("Выгрузить все графики", "quiet")
+        self.save_chart_button.setEnabled(False)
+        self.save_all_charts_button.setEnabled(False)
         tools.addWidget(self.save_chart_button)
+        tools.addWidget(self.save_all_charts_button)
         content.addLayout(tools)
 
-        window.scrollArea_2.setWidget(canvas)
+        self.chart_image = ChartImage()
+        window.scrollArea_2.setWidgetResizable(True)
+        window.scrollArea_2.setWidget(self.chart_image)
         content.addWidget(window.scrollArea_2, 1)
         self.chart_note = label("", "muted")
         self.chart_note.setWordWrap(True)

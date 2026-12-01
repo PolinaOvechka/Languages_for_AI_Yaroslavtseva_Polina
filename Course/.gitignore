@@ -1,2 +1,3 @@
 .course_runtime/
 __pycache__/
+.env

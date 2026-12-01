@@ -4,7 +4,6 @@ from math import isfinite
 from pathlib import Path
 
 import pandas as pd
-from sklearn.dummy import DummyRegressor
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.neural_network import MLPRegressor
@@ -25,7 +24,6 @@ MODEL_IDS = {
     "Линейная регрессия": "linear_regression",
     "Дерево решений": "decision_tree",
     "Нейросеть": "neural_network",
-    "Средний прогноз": "mean_baseline",
 }
 LABELS = dict(zip(FEATURES + [TARGET], [
     "Цемент", "Доменный шлак", "Зола-унос", "Вода", "Суперпластификатор",
@@ -56,7 +54,6 @@ def make_model(name):
             hidden_layer_sizes=(32, 16), learning_rate_init=0.005,
             tol=0.01, max_iter=2500, random_state=42,
         )),
-        "Средний прогноз": DummyRegressor(strategy="mean"),
     }
     return models[name]
 

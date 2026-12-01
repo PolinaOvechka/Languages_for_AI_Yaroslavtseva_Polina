@@ -1,4 +1,5 @@
 import sys
+import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -6,11 +7,11 @@ import pandas as pd
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QSortFilterProxyModel, Qt, QThread, Signal, Slot
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QApplication, QBoxLayout, QFileDialog, QMessageBox
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from matplotlib.figure import Figure
 
-from concrete_analysis import CHARTS, CHART_NOTES, METRIC_TITLES, data_tables, draw_chart, draw_forecast_chart
+from concrete_analysis import METRIC_TITLES, data_tables, draw_forecast_chart
 from concrete_model import DEFAULT_MODEL, FEATURES, LABELS, MODEL_IDS, TARGET, load_data, predict_strength
+from course_examples import EXAMPLES
+from course_charts import CHARTS, CHART_FILES, CHART_NOTES, chart_path
 from course_storage import CourseStorage, export_analysis, forecast_details, load_version
 from course_view import CourseView
 
@@ -22,7 +23,7 @@ HELP = """# Как пользоваться приложением
 
 ## Прогноз
 
-Введите семь дозировок в кг/м^3 и возраст в днях или нажмите «Заполнить пример»
+Введите состав вручную или выберите один из трёх примеров из очищенных данных
 
 После расчёта появится результат в МПа и график оценок прочности того же состава в разные дни, оранжевая точка отмечает выбранный возраст
 
@@ -36,11 +37,9 @@ HELP = """# Как пользоваться приложением
 
 ## Графики
 
-В списке доступны распределение прочности, тепловая карта, средние значения, корреляции, ошибки и важность признаков
+Здесь показаны PNG графики, сохранённые из ноутбука `concrete_strength_variant19.ipynb`
 
-Под графиком есть пояснение, а кнопка «Сохранить PNG» сохраняет график в файл
-
-Важность показывает изменение MAE после перемешивания столбца, у среднего прогноза она равна нулю для всех признаков
+Кнопки сохраняют выбранную картинку или весь набор PNG
 
 ## Модели
 
@@ -50,7 +49,7 @@ HELP = """# Как пользоваться приложением
 
 ## Экспорт и журнал
 
-Кнопка «Сохранить JSON» сохраняет выбранную модель, метрики, важность, прогнозы на тесте, всю выбранную таблицу и последний расчёт для смеси
+Кнопка «Сохранить JSON» сохраняет выбранную модель, метрики, важность признаков всех моделей, прогнозы на тесте, таблицу и последний расчёт для смеси
 
 **Журнал** записывает в SQLite переключения разделов, моделей, версий, таблиц и графиков, изменение полей, расчёты, обучение и экспорт
 
@@ -144,9 +143,10 @@ class CourseWindow(QObject):
         self.train_text = self.train_button.text()
         self.window.textBrowser.setMarkdown(HELP)
 
-        self.figure = Figure(figsize=(7, 4), layout="constrained")
-        self.canvas = FigureCanvasQTAgg(self.figure)
-        self.view = CourseView(self.window, self.form, self.canvas)
+        self.view = CourseView(self.window, self.form)
+        self.latest_versions = {}
+        for title, values in EXAMPLES.items():
+            self.view.example_box.addItem(title, values)
         draw_forecast_chart(self.view.forecast_figure)
         self.output.setPlaceholderText("-")
 
@@ -171,6 +171,7 @@ class CourseWindow(QObject):
         self.view.table_search.textChanged.connect(self.filter_table)
         self.view.table_search.editingFinished.connect(self.log_search)
         self.view.save_chart_button.clicked.connect(self.save_chart)
+        self.view.save_all_charts_button.clicked.connect(self.save_all_charts)
         for name, field in self.fields.items():
             field.valueChanged.connect(self.clear_forecast)
             field.editingFinished.connect(lambda name=name: self.log_input(name))
@@ -209,10 +210,13 @@ class CourseWindow(QObject):
 
     @Slot()
     def fill_example(self):
-        for field, value in zip(self.fields.values(), [326, 90, 75, 182, 6, 1000, 770, 28]):
-            field.setValue(value)
+        values = self.view.example_box.currentData()
+        if values is None:
+            return
+        for name, value in zip(FEATURES, values):
+            self.fields[name].setValue(value)
         self.last_input = self.recipe()
-        self.log("example_filled")
+        self.log("example_filled", example=self.view.example_box.currentText())
 
     @Slot()
     def reset_recipe(self):
@@ -281,10 +285,12 @@ class CourseWindow(QObject):
     def refresh_chart(self):
         if self.tabs.currentWidget() == self.window.tab_3:
             title = self.chart_box.currentText()
-            draw_chart(self.figure, title, self.data, self.version)
+            image_exists = self.view.chart_image.set_image(chart_path(title))
             self.view.chart_note.setText(CHART_NOTES[title])
-            self.view.save_chart_button.setEnabled(self.figure.axes[0].has_data())
-            self.canvas.draw_idle()
+            self.view.save_chart_button.setEnabled(image_exists)
+            self.view.save_all_charts_button.setEnabled(
+                all(chart_path(name).is_file() for name in CHARTS)
+            )
 
     @staticmethod
     def show_table(view, model):
@@ -301,6 +307,14 @@ class CourseWindow(QObject):
         self.refresh_versions()
 
     def refresh_versions(self):
+        self.latest_versions = {}
+        for model_name in MODEL_IDS:
+            paths = self.storage.versions(model_name)
+            if paths:
+                try:
+                    self.latest_versions[model_name] = load_version(paths[0])
+                except Exception as error:
+                    self.log("version_load_failed", file=paths[0].name, error=str(error))
         name = self.model_box.currentText()
         paths = self.storage.versions(name)
         versions = []
@@ -452,7 +466,7 @@ class CourseWindow(QObject):
         title = self.table_box.currentText()
         try:
             export_analysis(path, self.version, title, self.tables[title], self.forecast,
-                            self.chart_box.currentText())
+                            self.chart_box.currentText(), self.latest_versions)
         except (OSError, ValueError) as error:
             self.log("export_failed", error=str(error))
             QMessageBox.warning(self.window, "Ошибка сохранения", str(error))
@@ -472,13 +486,46 @@ class CourseWindow(QObject):
             path += ".png"
         title = self.chart_box.currentText()
         try:
-            self.figure.savefig(path, dpi=160)
+            shutil.copyfile(chart_path(title), path)
         except (OSError, ValueError) as error:
             self.log("chart_export_failed", chart=title, error=str(error))
             QMessageBox.warning(self.window, "Ошибка сохранения графика", str(error))
         else:
             self.log("chart_export_saved", chart=title, file=Path(path).name)
             QMessageBox.information(self.window, "График сохранён", str(path))
+
+    @Slot()
+    def save_all_charts(self):
+        folder = QFileDialog.getExistingDirectory(self.window, "Выберите папку для графиков")
+        if not folder:
+            self.log("charts_export_cancelled")
+            return
+
+        saved = []
+        try:
+            for title in CHARTS:
+                source = chart_path(title)
+                if not source.is_file():
+                    raise FileNotFoundError(
+                        "Не найдены PNG графики. Запусти ячейки с графиками в ноутбуке"
+                    )
+                path = Path(folder) / CHART_FILES[title]
+                shutil.copyfile(source, path)
+                saved.append(path.name)
+                self.log("chart_export_saved", chart=title, file=path.name)
+        except (OSError, ValueError) as error:
+            self.log("charts_export_failed", chart=title, error=str(error))
+            QMessageBox.warning(
+                self.window, "Ошибка сохранения графиков",
+                f"Сохранено файлов: {len(saved)}\nОшибка: {error}",
+            )
+            return
+
+        self.log("charts_export_saved", folder=str(folder), count=len(saved))
+        QMessageBox.information(
+            self.window, "Графики сохранены",
+            f"Сохранено файлов: {len(saved)}\nПапка: {folder}",
+        )
 
     def close(self):
         if self.worker is not None:

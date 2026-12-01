@@ -38,7 +38,7 @@ CHART_NOTES = dict(zip(CHARTS, [
     "Точка показывает среднюю измеренную прочность при одной дозировке цемента",
     "Знак показывает направление линейной связи, длина столбца показывает её силу",
     "Чем ближе точка к пунктирной линии, тем меньше ошибка на этом образце",
-    "Положительное значение показывает, на сколько МПа выросла средняя ошибка после перемешивания признака",
+    "Столбцы сравнивают рост ошибки после перемешивания каждого признака у всех сохранённых моделей",
     "Высота столбца показывает число образцов в диапазоне, пунктир отмечает медиану",
     "Цвет показывает среднюю прочность в группе, пустая ячейка означает отсутствие образцов",
     "Точка выше нуля означает завышенный прогноз, ниже нуля означает заниженный",
@@ -162,7 +162,10 @@ def bars(ax, values):
     ax.grid(axis="x", color="#e1ebe6")
 
 
-def draw_chart(figure, title, data, version):
+def draw_chart(figure, title, data, version, versions=None):
+    if title == CHARTS[4]:
+        draw_importance_chart(figure, versions or {})
+        return
     ax = chart_axes(figure)
     ax.set_title(title, loc="left", fontsize=15, color=INK, fontweight="bold", pad=15)
     ax.grid(axis="y", color="#e1ebe6")
@@ -208,10 +211,6 @@ def draw_chart(figure, title, data, version):
         ax.plot(limits, limits, "--", color=AMBER, label="Точное совпадение")
         ax.set(xlabel="Измеренная прочность, МПа", ylabel="Прогноз прочности, МПа")
         ax.legend(frameon=False, loc="upper left")
-    elif title == CHARTS[4]:
-        scores = pd.Series(version["importance"]).rename(index=LABELS).sort_values()
-        bars(ax, scores)
-        ax.set_xlabel("Рост MAE после перемешивания, МПа")
     else:
         observed, predicted = version["measured_mpa"], version["predicted_mpa"]
         errors = [estimate - actual for actual, estimate in zip(observed, predicted)]
@@ -222,6 +221,51 @@ def draw_chart(figure, title, data, version):
 
     if version is not None and title in (CHARTS[3], CHARTS[4], CHARTS[7]):
         ax.set_title(version["name"], loc="right", fontsize=10, color=MUTED, pad=15)
+
+
+def draw_importance_chart(figure, versions):
+    figure.clear()
+    figure.set_layout_engine("constrained")
+    figure.set_facecolor("white")
+    ax = figure.add_subplot()
+    ax.set_facecolor("white")
+    ax.set_title("Важность признаков по моделям", loc="left", fontsize=15,
+                 color=INK, fontweight="bold", pad=15)
+    ax.set_axisbelow(True)
+    ax.grid(axis="x", color="#e1ebe6")
+    ax.axvline(0, color="#a6bcb5", linewidth=1)
+
+    if not versions:
+        ax.text(0.5, 0.5, "Сначала обучите модели", ha="center",
+                va="center", color=MUTED, transform=ax.transAxes)
+        ax.set_axis_off()
+        return
+
+    colors = ["#107970", "#4d83b6", "#d18b3b", "#8764a5"]
+    y = list(range(len(FEATURES)))
+    bar_height = 0.14
+    all_values = []
+
+    for model_index, (name, version) in enumerate(versions.items()):
+        values = [version["importance"].get(feature, 0) for feature in FEATURES]
+        all_values.extend(values)
+        offset = (model_index - (len(versions) - 1) / 2) * bar_height
+        ax.barh(
+            [position + offset for position in y], values,
+            height=bar_height * 0.9, label=name,
+            color=colors[model_index % len(colors)],
+        )
+
+    limit = max(max((abs(value) for value in all_values), default=0) * 1.15, 0.05)
+    ax.set_xlim(-limit, limit)
+    ax.set_yticks(y, [LABELS[feature] for feature in FEATURES])
+    ax.invert_yaxis()
+    ax.set_xlabel("Рост MAE после перемешивания, МПа")
+    ax.legend(frameon=False, loc="lower right", ncol=2, fontsize=8)
+    ax.tick_params(colors=MUTED, labelsize=9, length=3)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.spines["left"].set_color("#bdcfca")
+    ax.spines["bottom"].set_color("#bdcfca")
 
 
 def heatmap(ax, grid):

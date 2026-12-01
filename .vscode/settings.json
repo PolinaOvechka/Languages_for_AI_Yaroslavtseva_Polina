@@ -1,0 +1,12 @@
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/Course/.venv",
+  "python.analysis.extraPaths": [
+    "${workspaceFolder}/Course/.venv/Lib/site-packages"
+  ],
+  "code-runner.executorMap": {
+    "python": "& \"$workspaceRoot\\Course\\.venv\\Scripts\\python.exe\" -u $fullFileName"
+  },
+  "code-runner.ignoreSelection": true,
+  "python.terminal.activateEnvironment": false,
+  "code-runner.saveFileBeforeRun": true
+}
